@@ -16,7 +16,8 @@ import time
 import requests
 import yfinance as yf
 
-GROUPS = {"kospi200": ("1028", ".KS", "코스피200"), "kosdaq150": ("2203", ".KQ", "코스닥150")}
+GROUPS = {"kospi200": ("1028", ".KS", "코스피200"), "kosdaq150": ("2203", ".KQ", "코스닥150"), "pension": (None, ".KS", "퇴직연금 ETF")}
+PENSION_N = 150  # 퇴직연금 ETF: 순자산(시가총액) 상위 몇 개
 KST = dt.timezone(dt.timedelta(hours=9))
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
@@ -104,6 +105,35 @@ def from_cap(g):
     return [(c, nm) for _, c, nm in rows[:n]]
 
 
+# 퇴직연금(DC·IRP)에서 살 수 있는 주식·원자재형 ETF 중 순자산 상위 PENSION_N 개
+# - 빼는 것: 레버리지·인버스·선물(파생 위험평가액 40% 넘는 상품은 퇴직연금 매수 불가), 채권·금리·머니마켓(가격이 거의 일직선이라 추세 신호가 의미 없음)
+# - 네이버 금융 ETF 목록(etfTabCode 1 국내지수, 2 국내 업종·테마, 4 해외주식, 5 원자재 / 3 파생, 6 채권, 7 기타는 제외)
+PENSION_TABS = {1, 2, 4, 5}
+PENSION_BAN = re.compile(r"레버리지|인버스|2X|3X|선물|채권|국채|국고|회사채|금리|머니마켓|MMF|CD|KOFR|SOFR|단기|만기|TDF|TRF|혼합|플러스액티브채|달러|엔화|원자재선물")
+
+
+def from_naver_etf():
+    r = requests.get("https://finance.naver.com/api/sise/etfItemList.nhn", headers=UA, timeout=30)
+    r.raise_for_status()
+    try:
+        txt = r.content.decode("utf-8")
+    except UnicodeDecodeError:
+        txt = r.content.decode("euc-kr", "replace")
+    items = (json.loads(txt).get("result") or {}).get("etfItemList") or []
+    rows = []
+    for it in items:
+        code, name = str(it.get("itemcode", "")).strip(), str(it.get("itemname", "")).strip()
+        try:
+            tab, cap = int(it.get("etfTabCode") or 0), float(it.get("marketSum") or 0)
+        except (TypeError, ValueError):
+            continue
+        if tab not in PENSION_TABS or PENSION_BAN.search(name) or not re.fullmatch(r"[0-9A-Z]{6}", code):
+            continue
+        rows.append((cap, code, name))
+    rows.sort(reverse=True)
+    return [(c, n) for _, c, n in rows[:PENSION_N]]
+
+
 def members(cache_dir):
     os.makedirs(cache_dir, exist_ok=True)
     path = os.path.join(cache_dir, "members.json")
@@ -117,16 +147,22 @@ def members(cache_dir):
         fresh = False
     if fresh and all(old.get("groups", {}).get(g) for g in GROUPS):
         return old, "저장된 목록"
-    groups, src = {}, {}
+    groups, src, reused = {}, {}, False
     for g, (idx, _, nm) in GROUPS.items():
-        tries = [("FinanceDataReader", lambda: from_fdr(idx)), ("pykrx", lambda: from_pykrx(idx))]
-        if g == "kospi200":
-            tries.append(("네이버", from_naver_k200))
-        tries.append(("시총 상위 근사", lambda g=g: from_cap(g)))
+        if fresh and old.get("groups", {}).get(g):  # 이미 받은 그룹은 그대로, 빠진 그룹만 새로 받기
+            groups[g], src[g], reused = old["groups"][g], old.get("src", {}).get(g, "저장된 목록"), True
+            continue
+        if g == "pension":
+            tries = [("순자산 상위", from_naver_etf)]
+        else:
+            tries = [("FinanceDataReader", lambda: from_fdr(idx)), ("pykrx", lambda: from_pykrx(idx))]
+            if g == "kospi200":
+                tries.append(("네이버", from_naver_k200))
+            tries.append(("시총 상위 근사", lambda g=g: from_cap(g)))
         for name, fn in tries:
             try:
                 m = fn()
-                if len(m) >= (180 if g == "kospi200" else 130):
+                if len(m) >= {"kospi200": 180, "kosdaq150": 130, "pension": 80}[g]:
                     groups[g], src[g] = m, name
                     break
                 _log(f"{nm} {name}: {len(m)}종목뿐 → 다음 방법")
@@ -134,7 +170,7 @@ def members(cache_dir):
                 _log(f"{nm} {name} 실패: {type(ex).__name__} {str(ex)[:120]}")
         if g not in groups and old.get("groups", {}).get(g):
             groups[g], src[g] = old["groups"][g], "이전에 저장된 목록"
-    res = {"at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "groups": groups, "src": src}
+    res = {"at": old["at"] if reused else dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "groups": groups, "src": src}
     if groups:
         json.dump(res, open(path, "w", encoding="utf-8"), ensure_ascii=False)
     return res, "새로 받음"
@@ -179,11 +215,13 @@ def build(root):
     k = now.astimezone(KST)
     in_session = k.weekday() < 5 and (8 * 60 + 50) <= k.hour * 60 + k.minute <= 16 * 60
     try:
-        old_at = json.load(open(cache, encoding="utf-8")).get("updatedAt")
+        oldj = json.load(open(cache, encoding="utf-8"))
+        old_at = oldj.get("updatedAt")
         old_at = dt.datetime.fromisoformat(old_at.replace("Z", "+00:00")) if old_at else None
+        old_full = all((oldj.get("groups") or {}).get(g) for g in GROUPS)  # 새 그룹이 추가됐으면 다시 만들기
     except (OSError, ValueError):
-        old_at = None
-    if not in_session and old_at and old_at >= _last_close(now):
+        old_at, old_full = None, False
+    if not in_session and old_at and old_full and old_at >= _last_close(now):
         # 국장이 닫혀 있고 마감 뒤 데이터가 이미 있으면 다시 받지 않고 그대로 씀 (미국장 갱신 때 시간 절약)
         import shutil
         shutil.copy(cache, os.path.join(root, "data_kr.json"))
