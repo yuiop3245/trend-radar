@@ -245,6 +245,7 @@ th.click{cursor:pointer;user-select:none}
         <option value="chg">오늘 등락 순</option>
         <option value="name">종목명 순</option>
         <option value="rank">시가총액 순 (내 종목은 넣은 순)</option>
+        <option value="ma240">240일선 회복에 가까운 순</option>
       </select>
       <button class="btn sm" id="openData">데이터 입력</button>
     </div>
@@ -1347,7 +1348,7 @@ function rowInfo(sym) {
   const T = D.tickers[sym], b = T.d || [], last = b[b.length - 1], chg = b.length > 1 ? last.c / b[b.length - 2].c - 1 : null;
   const S = (() => { try { return ezState(sym); } catch (e) { console.warn(sym, e); return null; } })(), G = S?.G, day = last?.t.slice(0, 10);
   const today = G ? G.ev.filter(e => e.t.slice(0, 10) === day) : [];
-  return { sym, T, last, chg, S, G, today, ezToday: today.filter(e => EZK[e.k]).map(e => ({ ...e, z: EZK[e.k] })), cat: S ? LKEY[S.light.t] : 'none', dist: S ? S.plan.entry / S.c - 1 : null };
+  return { sym, T, last, chg, S, G, today, ezToday: today.filter(e => EZK[e.k]).map(e => ({ ...e, z: EZK[e.k] })), cat: S ? LKEY[S.light.t] : 'none', dist: S ? S.plan.entry / S.c - 1 : null, g240: G && G.s200 && G.s200[b.length - 1] ? G.s200[b.length - 1] / S.c - 1 : null };
 }
 function renderList() {
   const q = state.q.trim().toLowerCase();
@@ -1374,6 +1375,7 @@ function renderList() {
   const rk = new Map(syms().map((x, i) => [x, i]));
   list.sort((a, b) => {
     if (s === 'rank') return (rk.get(a.sym) ?? 1e9) - (rk.get(b.sym) ?? 1e9);
+    if (s === 'ma240') { const k = e => !ok(e.g240) ? 9e9 : e.g240 > 0 ? e.g240 : 1e3 - e.g240; return k(a) - k(b); } // 아래 있는 종목: 남은 % 작은 순 → 그다음 위에 있는 종목
     if (s === 'name') return a.sym.localeCompare(b.sym);
     if (s === 'chg') return (ok(b.chg) ? b.chg : -9) - (ok(a.chg) ? a.chg : -9);
     if (s === 'near') return (ok(a.dist) ? Math.abs(a.dist) : 9) - (ok(b.dist) ? Math.abs(b.dist) : 9);
@@ -1381,7 +1383,7 @@ function renderList() {
   });
   if (!state.sel || !D.tickers[state.sel]) state.sel = list[0]?.sym || syms()[0] || null;
   const pro = state.mode === 'pro';
-  const symCell = e => `<td class="sticky"><div class="sym">${esc(symLabel(e.sym))}</div><div class="nm">${esc(e.T.label ? e.sym.replace(/\.K[SQ]$/, '') : (e.T.name || ''))}${e.T.demo ? ' · 데모' : ''}${state.grp && state.grp !== 'mine' && rk.has(e.sym) ? ` · ${state.grp === 'pension' ? '순자산' : '시총'} ${rk.get(e.sym) + 1}위` : ''}</div></td>`;
+  const symCell = e => `<td class="sticky"><div class="sym">${esc(symLabel(e.sym))}</div><div class="nm">${esc(e.T.label ? e.sym.replace(/\.K[SQ]$/, '') : (e.T.name || ''))}${e.T.demo ? ' · 데모' : ''}${state.grp && state.grp !== 'mine' && rk.has(e.sym) ? ` · ${state.grp === 'pension' ? '순자산' : '시총'} ${rk.get(e.sym) + 1}위` : ''}${s === 'ma240' && ok(e.g240) ? `<br>${e.g240 > 0 ? `240일선까지 +${(e.g240 * 100).toFixed(1)}%` : `240일선 위 ${(-e.g240 * 100).toFixed(1)}%`}` : ''}</div></td>`;
   const pxCells = e => `<td class="r num">${e.last ? fmt(e.last.c) : '–'}</td><td class="r num ${pcls(e.chg)}">${pct(e.chg)}</td>`;
   const light = e => e.S ? `<span class="spill" style="background:${e.S.light.bg};color:${e.S.light.col}">${e.S.light.t}</span>` : '<span class="muted">–</span>';
   let head, rows;
