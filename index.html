@@ -686,6 +686,7 @@ function chartSigs(sym, tf, b) {
 
 /* ============ 쭈야식 일봉 규칙 (전문가 모드 · 참고용 레이어) ============ */
 const GN = {
+  HB: ['사', '사 · 보유추세 진입', 'buy'], HX: ['무조건 다 팔아', '무조건 다 팔아 · 보유추세 청산', 'sell'],
   SQZU: ['응축↑', '응축 해제 ↑', 'buy'], SQZD: ['응축↓', '응축 해제 ↓', 'sell'], VCP: ['VCP', 'VCP 형성', 'info'], SETUP: ['셋업', '셋업 형성 중', 'info'],
   BO: ['돌파', '돌파 진입', 'buy'], R21: ['회복', '20일선 회복 매수', 'buy'], SRF: ['SR', 'SR flip', 'buy'], BOX: ['돌파청산', '돌파 청산', 'sell'],
   PY1: ['피라1', '피라미딩 1차', 'buy'], PY2: ['피라2', '피라미딩 2차', 'buy'], PB: ['풀백', '급등 후 풀백', 'buy'],
@@ -701,6 +702,7 @@ const GCOL = { up: '#1f9d6a', dn: '#d6455d', acc: '#2f6fde', warn: '#d98a1c', vi
 // [카테고리, 색, 모양] — 쭈야 화면과 같은 분류
 const LBPR = { buy: 0, exit: 0, add: 1, part: 1, hold: 2, ref: 4 };
 const GOBM = {
+  HB: ['entry', 'up', 'arrow'], HX: ['exit', 'dn', 'arrow'],
   BO: ['entry', 'up', 'arrow'], R21: ['entry', 'up', 'arrow'], SRF: ['entry', 'up', 'arrow'], PY1: ['entry', 'up', 'arrow'], PY2: ['entry', 'up', 'arrow'], PB: ['entry', 'up', 'arrow'],
   BOX: ['exit', 'dn', 'arrow'], TP1: ['exit', 'acc', 'circle'], TP2: ['exit', 'acc', 'circle'], X14: ['exit', 'dn', 'arrow'], X21: ['exit', 'dn', 'arrow'], FIN: ['exit', 'dn', 'arrow'],
   VCP: ['setup', 'warn', 'circle'], SETUP: ['setup', 'warn', 'square'], MB: ['momo', 'up', 'arrow'], MS: ['momo', 'dn', 'arrow'], MSE: ['momo', 'faint', 'circle'],
@@ -709,17 +711,64 @@ const GOBM = {
   HOT: ['warn', 'vio', 'square'], TRIM: ['warn', 'vio', 'circle'], SQZU: ['squeeze', 'warn', 'arrow'], SQZD: ['squeeze', 'warn', 'arrow'],
   PBB: ['pb', 'up', 'circle'], PBS: ['pb', 'dn', 'circle'], MRL: ['mr', 'acc', 'circle'], MRS: ['mr', 'vio', 'circle'], NH: ['nh', 'faint', 'circle'], E8: ['minor', 'faint', 'circle'], R8: ['minor', 'faint', 'circle']
 };
-const GBELOW = new Set(['BO', 'R21', 'SRF', 'PY1', 'PY2', 'PB', 'VCP', 'SETUP', 'MB', 'MSE', 'PEG', 'PEGR', 'PEGB', 'PATU', 'W', 'SQZU', 'PBB', 'MRL', 'R8']);
+const GBELOW = new Set(['HB', 'BO', 'R21', 'SRF', 'PY1', 'PY2', 'PB', 'VCP', 'SETUP', 'MB', 'MSE', 'PEG', 'PEGR', 'PEGB', 'PATU', 'W', 'SQZU', 'PBB', 'MRL', 'R8']);
 // 라벨 = 원래 철학의 행동 5개 + 참고
-const ACT = { BO: 'buy', R21: 'buy', PY1: 'add', PY2: 'add', SRF: 'add', PEGB: 'add', R8: 'hold', PBB: 'hold', PEGR: 'hold', PB: 'hold',
-  TP1: 'part', TP2: 'part', TRIM: 'part', X14: 'part', X21: 'part', HOT: 'part', FIN: 'exit', BOX: 'exit' };
+const ACT = { HB: 'buy', HX: 'exit' }; // 매매 라벨은 트뷰 보유추세 사 / 무조건 다 팔아만 (나머지는 참고)
 Object.keys(GOBM).forEach(k => { GOBM[k][0] = ACT[k] || 'ref'; });
-const GCATS = [['buy', '사', 1, 'up'], ['add', '불태워 (추가매수)', 1, 'up'], ['hold', '가지고있어', 1, 'acc'], ['part', '분할매도해', 1, 'warn'], ['exit', '다정리해', 1, 'dn'], ['ref', '참고 (셋업·모멘텀·패턴·응축 등)', 0, 'faint']];
+const GCATS = [['buy', '사', 1, 'up'], ['exit', '무조건 다 팔아', 1, 'dn'], ['ref', '참고 (셋업·모멘텀·패턴·응축 등)', 0, 'faint']];
 const GOVL = [['dots', '응축 점', 1], ['ma', '이평선', 1], ['band', '시그마 밴드', 1], ['pat', '추세선·채널', 1], ['zz', '지그재그', 0], ['lv', '지지·저항 레벨', 1], ['scen', '시나리오 경로', 1], ['vol', '거래량', 1]];
 const PSH = nm => ({ '상승 채널': '채널', '하락 채널': '채널', '대칭 삼각형': '대칭', '상승 삼각형': '상승삼각', '하강 삼각형': '하강삼각', '박스권': '박스' })[nm] || nm;
 const gshort = e => e.sh || GN[e.k][0];
 const gcol = g => g === 'S' || g === 'H' ? GCOL.up : g === 'N' ? GCOL.faint : GCOL.dn;
 const gobCache = new WeakMap();
+// ── 트뷰 메인화면 '보유추세' 신호 (MAIN UI26 htsF와 같은 계산, 일봉 종가 기준)
+// 사: 스토캐스틱(5,3) K가 20을 위로 뚫고 + RSI(14) 상승 + MACD 히스토그램 상승 (보유 중이 아닐 때)
+// 추세 좋음: +DI > −DI 이고 종가 > 60일 종가 이평
+// 무조건 다 팔아: 보유 중 추세가 한 번이라도 좋아진 뒤 '추세 나쁨'이 3일 연속(변동성 클 땐 하루) · 또는 진입가 −25% 손절
+// 추세 나쁨: ADX ≥ 20 이면 (−DI > +DI 이고 종가 < 60일선), ADX < 20 이면 '추세 좋음'이 아님
+const HTS = { adx: 20, vol: 1.25, slowN: 3, stop: 25 };
+function htsCalc(b) {
+  const n = b.length, c = b.map(x => x.c), h = b.map(x => x.h), l = b.map(x => x.l), okv = x => x != null && isFinite(x);
+  const sma = (a, k) => a.map((_, i) => { if (i < k - 1) return null; let t = 0; for (let j = i - k + 1; j <= i; j++) { if (a[j] == null) return null; t += a[j]; } return t / k; });
+  const ema = (a, k) => { const w = 2 / (k + 1); let p = null; return a.map(x => x == null ? null : (p = p == null ? x : x * w + p * (1 - w))); };
+  const wild = (a, k) => { let p = null, cnt = 0, t = 0; return a.map(x => { if (x == null) return null; if (p == null) { t += x; if (++cnt === k) { p = t / k; return p; } return null; } p = (p * (k - 1) + x) / k; return p; }); };
+  const st = c.map((_, i) => { if (i < 4) return null; let H = -Infinity, L = Infinity; for (let j = i - 4; j <= i; j++) { H = Math.max(H, h[j]); L = Math.min(L, l[j]); } return H > L ? 100 * (c[i] - L) / (H - L) : 0; });
+  const kF = sma(st, 3);
+  const ch = c.map((x, i) => i ? x - c[i - 1] : null), up = wild(ch.map(x => x == null ? null : Math.max(x, 0)), 14), dn = wild(ch.map(x => x == null ? null : Math.max(-x, 0)), 14);
+  const rs = c.map((_, i) => up[i] == null ? null : dn[i] === 0 ? 100 : 100 - 100 / (1 + up[i] / dn[i]));
+  const e12 = ema(c, 12), e26 = ema(c, 26), mm = c.map((_, i) => e12[i] - e26[i]), sg = ema(mm.map((x, i) => i >= 25 ? x : null), 9), mh = mm.map((x, i) => sg[i] == null ? null : x - sg[i]);
+  const tr = b.map((x, i) => i ? Math.max(x.h - x.l, Math.abs(x.h - c[i - 1]), Math.abs(x.l - c[i - 1])) : x.h - x.l);
+  const pdm = b.map((x, i) => { if (!i) return null; const u = h[i] - h[i - 1], d = l[i - 1] - l[i]; return u > d && u > 0 ? u : 0; });
+  const mdm = b.map((x, i) => { if (!i) return null; const u = h[i] - h[i - 1], d = l[i - 1] - l[i]; return d > u && d > 0 ? d : 0; });
+  const trR = wild(tr.map((x, i) => i ? x : null), 14), pR = wild(pdm, 14), mR = wild(mdm, 14);
+  const dip = c.map((_, i) => trR[i] ? 100 * pR[i] / trR[i] : null), dim = c.map((_, i) => trR[i] ? 100 * mR[i] / trR[i] : null);
+  const dx = c.map((_, i) => dip[i] == null ? null : (dip[i] + dim[i]) ? 100 * Math.abs(dip[i] - dim[i]) / (dip[i] + dim[i]) : 0), adx = wild(dx, 14);
+  const s60 = sma(c, 60), atr20 = wild(tr, 20), atrP = c.map((x, i) => atr20[i] == null ? null : atr20[i] / x * 100), atrPs = sma(atrP, 250);
+  let pos = 0, sgd = false, bs = 0, ent = null, run = 0; const ev = [], S = [];
+  for (let i = 0; i < n; i++) {
+    const cross = okv(kF[i]) && okv(kF[i - 1]) && kF[i - 1] <= 20 && kF[i] > 20, mom = okv(rs[i]) && rs[i] > (rs[i - 1] ?? 0) && okv(mh[i]) && mh[i] > (mh[i - 1] ?? 0);
+    const tg = okv(dip[i]) && dip[i] > dim[i] && okv(s60[i]) && c[i] > s60[i], strong = okv(adx[i]) && adx[i] >= HTS.adx;
+    const bad = strong ? (dim[i] > dip[i] && okv(s60[i]) && c[i] < s60[i]) : !tg; run = bad ? run + 1 : 0;
+    const atrR = okv(atrP[i]) && okv(atrPs[i]) ? atrP[i] / atrPs[i] : 0, fast = atrR >= HTS.vol, vBad = fast ? bad : run >= HTS.slowN;
+    let k = null, why = '';
+    if (pos === 1) {
+      bs++; if (tg) sgd = true;
+      const stopHit = HTS.stop > 0 && c[i] <= ent * (1 - HTS.stop / 100);
+      if ((sgd && vBad) || stopHit) { pos = 0; k = 'HX'; why = stopHit ? `진입가 ${fmt(ent)}에서 ${HTS.stop}% 넘게 빠져 손절선(${fmt(ent * (1 - HTS.stop / 100))}) 아래로 마감했습니다.` : `보유 중 추세가 나빠졌습니다 (${fast ? '변동성이 커서 하루 만에' : HTS.slowN + '일 연속'} 추세 나쁨: ${strong ? '−DI 우위 · 60일선 아래' : '+DI 우위 아님 또는 60일선 아래'}).`; }
+    } else if (cross && mom) { pos = 1; bs = 0; sgd = tg; ent = c[i]; k = 'HB'; why = `스토캐스틱(5,3)이 20을 위로 뚫고 RSI·MACD 히스토그램이 같이 올랐습니다. 진입 ${fmt(c[i])} · 손절 ${fmt(c[i] * (1 - HTS.stop / 100))} (−${HTS.stop}%) · 추세 ${tg ? '좋음' : '아직 나쁨'}.`; }
+    if (k) ev.push({ i, k, d: why });
+    S.push({ tg, bad, strong, run, fast, cross, mom });
+  }
+  const i = n - 1, L = S[i] || {};
+  // 다음 사 신호가 나올 대략 가격: 내일 K가 20을 넘으려면 필요한 종가 (최근 4일 고저 범위 기준, 참고용)
+  let trig = null;
+  if (pos === 0 && okv(kF[i]) && kF[i] <= 20 && okv(st[i]) && okv(st[i - 1])) {
+    const need = 60 - st[i] - st[i - 1]; let H = -Infinity, Lo = Infinity; for (let j = i - 3; j <= i; j++) { H = Math.max(H, h[j]); Lo = Math.min(Lo, l[j]); }
+    if (H > Lo && need <= 100) trig = need <= 0 ? c[i] : Lo + need / 100 * (H - Lo);
+  }
+  return { ev, pos: pos === 1 ? { e: ent, stop: HTS.stop > 0 ? ent * (1 - HTS.stop / 100) : null, t1: null, t2: null, tp1: false, bs, sg: sgd } : null,
+    now: { ...L, k: kF[i], kPrev: kF[i - 1], rsi: rs[i], rsiUp: okv(rs[i]) && rs[i] > (rs[i - 1] ?? 0), mhUp: okv(mh[i]) && mh[i] > (mh[i - 1] ?? 0), dip: dip[i], dim: dim[i], adx: adx[i], s60: s60[i], trig } };
+}
 function gobCalc(sym) {
   const T = D.tickers[sym]; const b = T?.d; if (!b || b.length < 80) return null;
   if (gobCache.has(b)) return gobCache.get(b);
@@ -950,7 +999,10 @@ function gobCalc(sym) {
   let bpU = 0, bpT = 0; for (let j = n - 20; j < n; j++) { bpT += v[j]; if (c[j] > c[j - 1]) bpU += v[j]; }
   const v50 = smaN(v, 50)[i - 1];
   const resP = (() => { const ph = PH.filter(x => x.k <= n - 1 && x.i >= n - 61 && x.p > c[n - 1] && x.p < c[n - 1] * 1.2); return ph.length ? ph[ph.length - 1].p : null; })();
+  // 매수·매도 신호와 보유 상태는 트뷰 메인화면 '보유추세'와 같게 (나머지 라벨은 참고용으로 그대로)
+  const HT = htsCalc(b); HT.ev.forEach(x => add(x.i, x.k, x.d)); ev.sort((x, y) => x.i - y.i); pos = HT.pos;
   const out = {
+    hts: HT.now,
     sym, BND, hA: h, lA: l, atrA: atr, R, Ps: c.map((_, j) => j >= 21 ? (c[j] > e21[j]) + (e8[j] > e21[j]) + (e21[j] > e55[j]) + (s200[j] != null && c[j] > s200[j]) + (s200[j] != null && s200[j - 20] != null && s200[j] > s200[j - 20]) + wUp(j) + (DM.adx[j] > 20 && DM.p[j] > DM.m[j]) : null),
     res: resP, atr: atr[n - 1], c: c[n - 1], n, C: c, e14, s100, bbU, bbL, PH, PL, pattern, tl, zz,
     g: { gname: GRADE_N[G], pull: e14[i], bands: [5, 20, 60, 120, 240].map(k => [k, BND[k].H[i], BND[k].L[i]]), align: e8[i] > e21[i] && e21[i] > e55[i] ? '정배열' : e8[i] < e21[i] && e21[i] < e55[i] ? '역배열' : '혼조', weekly: wUp(i) ? '주봉 상승' : '주봉 약세',
@@ -1080,7 +1132,7 @@ function gobDash(sym) {
     ['RSI(14)', `<span class="num">${fmt(d.rsi, 1)}</span>`],
     ['ATR(14)', `<span class="num">${fmt(d.atr)}</span> (${fmt(d.atrPct)}%)`]
   ];
-  if (G.pos) rows.push(['진입가', `<span class="num">${fmt(G.pos.e)}</span>`], ['손절(SL)', `<span class="num" style="color:${GCOL.dn}">${fmt(G.pos.stop)}</span>`], ['목표 TP1 / TP2', `<span class="num" style="color:${GCOL.up}">${fmt(G.pos.t1)} / ${fmt(G.pos.t2)}</span>`]);
+  if (G.pos) rows.push(['진입가', `<span class="num">${fmt(G.pos.e)}</span>`], ['손절(SL)', `<span class="num" style="color:${GCOL.dn}">${fmt(G.pos.stop)}</span>`], ['보유 일수', `<span class="num">${G.pos.bs ?? '–'}일</span>`]);
   d.bands.forEach(([k, hi, lo]) => rows.push([`${k}일선 (저가~고가)`, `<span class="num" style="color:${BCOL[k]}">${lo == null ? '–' : fmt(lo) + ' ~ ' + fmt(hi)}</span>${lo == null ? '' : G.c > hi ? ' · 위' : G.c < lo ? ' · 아래' : ' · 안'}`]));
   return `<aside class="card pro-only gside"><div class="gsh"><h2>대시보드</h2>${statePill(G.status)}</div>
     <table class="gdash"><tbody>${rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</tbody></table>
@@ -1364,7 +1416,7 @@ function renderList() {
   const day = allM.map(e => e.last?.t.slice(0, 10)).filter(Boolean).sort().pop();
   const ez = allM.flatMap(e => e.ezToday), nz = z => ez.filter(x => x.z === z).length, ng = allM.reduce((t, e) => t + e.today.length, 0);
   $('#todayBar').innerHTML = `<span class="dt">최근 거래일</span><span class="muted">새로 뜬 신호 (${day || '–'}까지)</span>
-    ${['buy', 'add', 'tp', 'sell'].map(z => `<span class="pill" style="background:${EZ[z].bg};color:${EZ[z].col}">${EZ[z].n} ${nz(z)}</span>`).join('')}
+    ${['buy', 'sell'].map(z => `<span class="pill" style="background:${EZ[z].bg};color:${EZ[z].col}">${EZ[z].n} ${nz(z)}</span>`).join('')}
     <span class="pill rec pro-only">쭈야 라벨 전체 ${ng}</span>
     <span class="hint2">· 쭈야 규칙(일봉) 기준 · 행을 누르면 아래에 그 종목 차트가 열립니다 · 날짜는 종목마다 가장 최근 거래일</span>`;
   let list = all.filter(e => mktOk(e.sym));
@@ -1391,7 +1443,7 @@ function renderList() {
     head = `<tr><th class="sticky">종목</th><th class="r">현재가</th><th class="r">등락</th><th>지금 신호</th><th>오늘 신호</th><th>다음 가격</th><th>한 줄 이유</th></tr>`;
     rows = list.map(e => {
       const P = e.S?.plan;
-      const np = P ? `<span class="np">${fmt(P.entry)} <span class="muted">${P.kind === 'hold' ? '진입' : pct(e.dist)}</span><small>${P.kind === 'hold' ? '보유 중 · 손절 ' + fmt(P.stop) : '매수 검토 가격'}</small></span>` : '–';
+      const np = P ? `<span class="np">${fmt(P.entry)} <span class="muted">${P.kind === 'hold' ? '진입' : pct(e.dist)}</span><small>${P.kind === 'hold' ? '보유 중 · 손절 ' + fmt(P.stop) : '사 신호 예상 (약)'}</small></span>` : '–';
       return `<tr data-sym="${esc(e.sym)}" class="${e.sym === state.sel ? 'sel' : ''}">${symCell(e)}${pxCells(e)}<td>${light(e)}</td><td>${e.ezToday.length ? e.ezToday.map(x => ezPill(x.z)).join(' ') + liveTag(e.sym) : e.today.length ? `<span class="muted">참고 라벨 ${e.today.length}개</span>` + liveTag(e.sym) : '<span class="muted">–</span>'}</td><td>${np}</td><td class="why">${e.S ? esc(e.S.why) : `상장(데이터) 기간이 짧아 일봉 ${(e.T.d || []).length}개뿐이에요. 80개가 쌓이면 신호를 계산합니다.`}</td></tr>`;
     }).join('');
   } else {
@@ -1429,13 +1481,13 @@ function renderDetail() {
   const e = evaluate(sym);
   state.plan = e.empty ? null : { buy: e.buyPx, stop: e.stopPx };
   const chart = `<div class="card" id="chartCard">
-    <div class="charthead"><h2>${E(esc(symLabel(sym)) + ' 일봉 · 신호 4가지만 표시', esc(symLabel(sym)) + ' 차트')}</h2>
+    <div class="charthead"><h2>${E(esc(symLabel(sym)) + ' 일봉 · 사 · 무조건 다 팔아', esc(symLabel(sym)) + ' 차트')}</h2>
       <div class="seg small pro-only" id="tfSeg">${['d', 'h4', 'h1', 'h30', 'm5'].map(k => `<button data-tf="${k}" ${seriesOf(T, k).length ? '' : 'disabled'}>${k === 'd' ? '일봉 (쭈야)' : TFN[k]}</button>`).join('')}</div>
       <div class="seg small" id="perSeg"></div>
       <div class="seg small" id="zoomSeg"><button data-z="out" title="축소">－</button><button data-z="in" title="확대">＋</button><button data-z="end">최신</button></div>
     </div>
     ${gobBar()}
-    <div class="legend easy-only"><span><i style="background:#e0312d"></i>20일선 · 단기 추세</span><span><i style="background:#ec4899"></i>240일선 · 장기 추세</span>${['buy', 'add', 'tp', 'sell'].map(ezPill).join(' ')}</div>
+    <div class="legend easy-only"><span><i style="background:#e0312d"></i>20일선 · 단기 추세</span><span><i style="background:#ec4899"></i>240일선 · 장기 추세</span>${['buy', 'sell'].map(ezPill).join(' ')}</div>
     <div class="legend pro-only" id="gobLeg"><span><i style="background:#111827"></i>5일</span><span><i style="background:#e0312d"></i>20일</span><span><i style="background:#16a34a"></i>60일</span><span><i style="background:#2563eb"></i>120일</span><span><i style="background:#ec4899"></i>240일</span><span class="muted">(같은 색 두 줄: 위 = 고가 이평 · 아래 = 저가 이평)</span><span><i style="background:#9aa3af"></i>시그마 밴드(20, 2σ)</span><span><i style="background:#c43bb4"></i>지그재그</span><span><i style="background:#5b4fd8"></i>추세선·패턴 상·하단선</span><span><i style="background:#8a7ff0"></i>평행 채널(점선)</span><span><i style="background:#d98a1c;width:7px;height:7px;border-radius:50%"></i>응축(스퀴즈) 봉</span></div>
     <div class="legend pro-only" id="oldLeg">
       <span><i style="background:var(--up)"></i>양봉 · %K</span><span><i style="background:var(--down)"></i>음봉 · %D</span><span><i style="background:var(--amber)"></i>20EMA</span>
@@ -1530,41 +1582,42 @@ function gobLogCards(sym) {
 }
 
 /* ============ 주린이: 쭈야식 4가지 신호 ============ */
-const EZK = { BO: 'buy', R21: 'buy', SRF: 'buy', PY1: 'add', PY2: 'add', TP1: 'tp', TP2: 'tp', TRIM: 'tp', FIN: 'sell', BOX: 'sell' };
+const EZK = { HB: 'buy', HX: 'sell' }; // 트뷰 메인화면 '보유추세'와 같은 사 / 무조건 다 팔아
 const EZ = {
-  buy: { n: '매수', col: '#1e8e5a', bg: '#e3f4ea', easy: '막혀 있던 고점을 거래량과 함께 넘었거나, 20일선을 다시 회복했습니다. 손절가를 먼저 정하고 들어가는 자리입니다.' },
+  buy: { n: '사', col: '#1e8e5a', bg: '#e3f4ea', easy: '스토캐스틱(5,3)이 20을 위로 뚫고 RSI·MACD가 같이 올랐습니다. 트뷰 메인화면의 사 신호와 같습니다.' },
   add: { n: '추가 매수', col: '#2f6fde', bg: '#e6eefc', easy: '보유 중 눌렸다가 다시 올라섰습니다. 수익 중일 때만 조금 더 싣는 자리입니다.' },
   tp: { n: '일부 익절', col: '#b87406', bg: '#fbf0dc', easy: '목표가에 닿았거나 너무 빨리 올랐습니다. 일부를 팔아 수익을 챙겨 두는 자리입니다.' },
-  sell: { n: '매도', col: '#d6455d', bg: '#fbe4e8', easy: '추세가 꺾였거나 손절선을 깼습니다. 남은 물량을 정리하고 다음 기회를 기다리는 자리입니다.' }
+  sell: { n: '무조건 다 팔아', col: '#d6455d', bg: '#fbe4e8', easy: '보유 중 추세가 나빠졌거나 −25% 손절선을 깼습니다. 트뷰 메인화면처럼 남은 물량을 전부 정리하는 자리입니다.' }
 };
 function ezEvents(sym) { const G = gobCalc(sym); return G ? G.ev.filter(e => EZK[e.k]).map(e => ({ ...e, z: EZK[e.k] })) : []; }
 function ezPill(z) { const m = EZ[z]; return `<span class="pill" style="background:${m.bg};color:${m.col}">${m.n}</span>`; }
 function ezState(sym) {
   const G = gobCalc(sym); if (!G) return null;
-  const n = D.tickers[sym].d.length, i = n - 1, c = G.c, e21 = G.e21[i], s200 = G.s200[i], a = G.atr;
+  const n = D.tickers[sym].d.length, i = n - 1, c = G.c, H = G.hts || {};
   const ev = ezEvents(sym); const lastSell = ev.filter(e => e.z === 'sell').pop(); const lastBuy = ev.filter(e => e.z === 'buy').pop();
-  const recentSell = lastSell && i - lastSell.i <= 10;
   const md = t => t.slice(5, 10).replace('-', '/');
+  // 트뷰 메인화면 '보유추세'와 같은 조건 3개
   const checks = [
-    { q: '장기 추세: 240일선 위에 있나요?', ok: s200 != null && c > s200, dt: `240일선 ${s200 == null ? '–' : fmt(s200)}` },
-    { q: '단기 추세: 20일선 위에 있나요?', ok: c > e21, dt: `20일선 ${fmt(e21)}` },
-    { q: '최근 2주 안에 매도 신호가 없었나요?', ok: !recentSell, dt: lastSell ? `${md(lastSell.t)} 매도 신호` : '최근 매도 신호 없음' }
+    { q: '추세가 좋은가요? (+DI가 −DI 위, 종가가 60일선 위)', ok: !!H.tg, dt: `+DI ${fmt(H.dip, 1)} / −DI ${fmt(H.dim, 1)} · 60일선 ${fmt(H.s60)}` },
+    { q: '스토캐스틱(5,3)이 20을 위로 뚫었나요?', ok: !!H.cross, dt: `K ${fmt(H.k, 1)} (전날 ${fmt(H.kPrev, 1)})` },
+    { q: 'RSI와 MACD 히스토그램이 같이 오르나요?', ok: !!H.mom, dt: `RSI ${fmt(H.rsi, 1)} ${H.rsiUp ? '↑' : '↓'} · MACD 히스토그램 ${H.mhUp ? '↑' : '↓'}` }
   ];
   const yes = checks.filter(x => x.ok).length;
+  const trendTxt = H.tg ? '추세는 좋음' : H.bad && H.strong ? `하락 추세가 강함 (ADX ${fmt(H.adx, 0)}, −DI 우위, 60일선 아래)` : '추세는 아직 나쁨';
   let light, why, plan;
   if (G.pos) {
     light = { t: '보유', col: '#1e8e5a', bg: '#e3f4ea' };
-    why = `${lastBuy ? md(lastBuy.t) + ' 매수 신호' : '매수 신호'} 이후 보유 중입니다${G.pos.tp1 ? '(1차 익절 후 손절을 본전으로 올림)' : ''}. 손절가 ${fmt(G.pos.stop)} 아래로 마감하거나 20일 저가선(${fmt(G.BND[20].L[i])}) 아래로 3일 연속 마감하면 정리합니다.`;
-    plan = { kind: 'hold', title: '지금 보유 중인 계획', entry: G.pos.e, stop: G.pos.stop, target: G.pos.tp1 ? G.pos.t2 : G.pos.t1 };
+    const need = H.fast ? '하루만' : `${HTS.slowN}일 연속`;
+    why = `${lastBuy ? md(lastBuy.t) + ' 사 신호' : '사 신호'} 이후 보유 ${G.pos.bs}일째입니다. ` + (G.pos.sg
+      ? `추세 나쁨이 ${need} 나오면${H.bad ? ` (지금 ${H.run}일째)` : ''} 또는 손절가 ${fmt(G.pos.stop)} 아래로 마감하면 무조건 다 팔아.`
+      : `아직 추세가 한 번도 좋아지지 않아 추세로는 팔지 않고, 손절가 ${fmt(G.pos.stop)} 아래로 마감할 때만 무조건 다 팔아.`);
+    plan = { kind: 'hold', title: '지금 보유 중인 계획', entry: G.pos.e, stop: G.pos.stop, target: null };
   } else {
-    let entry = c < (s200 ?? -Infinity) ? Math.max(s200, e21) : Math.max(e21, G.res || 0);
-    if (!(entry > 0)) entry = e21;
-    const stop = entry - 1.5 * a, target = entry + 2 * (entry - stop);
-    plan = { kind: 'wait', title: '다음 매수 계획 (아직 진입 전)', entry, stop, target };
-    if (s200 != null && c < s200) { light = { t: '위험', col: '#d6455d', bg: '#fbe4e8' }; why = `장기 추세선인 240일선(${fmt(s200)}) 아래에 있습니다. 하락 추세에서는 매수 신호를 기다리지 않습니다.`; }
-    else if (yes === 3) { light = { t: '매수 대기', col: '#2f6fde', bg: '#e6eefc' }; why = `추세는 살아 있습니다. ${fmt(entry)} 위로 거래량이 붙어 마감하면 매수 신호가 나옵니다.`; }
-    else if (c <= e21) { light = { t: '관망', col: '#6b7280', bg: '#eef0f3' }; why = `단기 추세선인 20일선(${fmt(e21)}) 아래로 내려와 쉬는 중입니다.`; }
-    else { light = { t: '관망', col: '#6b7280', bg: '#eef0f3' }; why = lastSell ? `${md(lastSell.t)} 매도 신호 뒤 쉬는 중입니다. 다시 힘이 붙는지 지켜봅니다.` : `추세는 위쪽이지만 매수 조건이 아직 다 갖춰지지 않았습니다. 조건이 채워지는지 지켜봅니다.`; }
+    const entry = H.trig;
+    plan = { kind: 'wait', title: '다음 사 신호 (아직 진입 전)', entry, stop: ok(entry) ? entry * (1 - HTS.stop / 100) : null, target: null };
+    if (ok(H.k) && H.k <= 25) { light = { t: '매수 대기', col: '#2f6fde', bg: '#e6eefc' }; why = `스토캐스틱이 바닥권(K ${fmt(H.k, 1)})입니다. 20을 위로 뚫으면서 RSI·MACD가 같이 오르면 사 신호가 나와요. ${trendTxt}.`; }
+    else if (H.bad && H.strong) { light = { t: '위험', col: '#d6455d', bg: '#fbe4e8' }; why = `${trendTxt}. 스토캐스틱이 다시 20 아래로 내려갔다 올라올 때까지 사 신호가 없어요.`; }
+    else { light = { t: '관망', col: '#6b7280', bg: '#eef0f3' }; why = `${lastSell ? md(lastSell.t) + ' 다 팔아 신호 뒤 ' : ''}사 신호를 기다리는 중이에요. 스토캐스틱(K ${fmt(H.k, 1)})이 20 아래로 내려갔다가 다시 올라올 때 신호가 나와요. ${trendTxt}.`; }
   }
   return { G, checks, yes, light, why, plan, ev, c };
 }
@@ -1585,18 +1638,16 @@ function ezSide(sym) {
     <hr>
     <h3>지금 사도 될까?</h3>
     <ol class="ezck">${S.checks.map(x => `<li><span class="st ${x.ok ? 'yes' : 'no'}">${x.ok ? '예' : '아니오'}</span><div><div>${x.q}</div><div class="dt num">${esc(x.dt)}</div></div></li>`).join('')}</ol>
-    <div class="ezsum">${S.yes === 3 ? "3개 모두 '예'입니다. 아래 매수 검토 가격 위로 마감하는지 지켜보세요." : `3개 중 ${S.yes}개만 '예'입니다. 지금은 사는 때가 아니라 기다리는 때입니다.`}</div>
+    <div class="ezsum">${S.G.pos ? '지금 보유 중이에요. 위 조건은 새로 살 때만 보는 거라, 보유 중에는 추세 나쁨과 손절선만 보면 돼요.' : S.checks[1].ok && S.checks[2].ok ? "스토캐스틱 돌파와 RSI·MACD 상승이 둘 다 '예'라 오늘 사 신호예요." : `사 신호는 2·3번이 둘 다 '예'일 때 나와요. 1번(추세)은 참고예요 — 트뷰도 추세가 나빠도 사 신호를 내요.`}</div>
     <hr>
     <h3>${P.title}</h3>
-    <div class="ezrow"><span>${P.kind === 'hold' ? '진입 가격' : '매수 검토 가격'}</span><b class="num" style="color:#2f6fde">${fmt(P.entry)}</b></div>
-    <div class="ezrow sm"><span></span><span class="muted num">${P.kind === 'hold' ? '진입 뒤 지금 ' + pct(S.c / P.entry - 1) : '지금보다 ' + pct(P.entry / S.c - 1)}</span></div>
-    <div class="ezrow"><span>손절 가격</span><b class="num" style="color:#d6455d">${fmt(P.stop)}</b></div>
-    <div class="ezrow"><span>목표 가격</span><b class="num" style="color:#1e8e5a">${fmt(P.target)}</b></div>
-    ${P.entry > P.stop ? `<div class="ezrow"><span>손익비</span><b class="num">1 : ${fmt(rr, 1)}</b></div>` : '<div class="ezrow sm"><span class="muted">1차 익절 뒤 손절을 본전으로 올렸어요</span></div>'}
-    <p class="note">${P.kind === 'hold' ? '손절 가격 아래로 마감하면 정리하고, 목표 가격에 닿으면 일부 익절합니다.' : '종가가 매수 검토 가격 위로 마감하는 것을 먼저 확인합니다. 손절·목표 가격은 실제로 산 다음에만 쓰는 값입니다. 증권사 앱에 매수 검토 가격 알림을 걸어 두세요.'}</p>
+    <div class="ezrow"><span>${P.kind === 'hold' ? '진입 가격' : '사 신호 예상 가격 (약)'}</span><b class="num" style="color:#2f6fde">${fmt(P.entry)}</b></div>
+    ${ok(P.entry) ? `<div class="ezrow sm"><span></span><span class="muted num">${P.kind === 'hold' ? '진입 뒤 지금 ' + pct(S.c / P.entry - 1) : '지금보다 ' + pct(P.entry / S.c - 1)}</span></div>` : ''}
+    <div class="ezrow"><span>손절 가격 (−${HTS.stop}%)</span><b class="num" style="color:#d6455d">${fmt(P.stop)}</b></div>
+    <p class="note">${P.kind === 'hold' ? '목표가는 없어요. 추세가 살아 있는 동안 들고 가다가, 추세 나쁨이 이어지거나 손절가 아래로 마감하면 무조건 다 팔아.' : ok(P.entry) ? '예상 가격은 내일 이 가격 위로 마감하면 스토캐스틱이 20을 넘는다는 대략값이에요. RSI·MACD도 같이 올라야 사 신호가 나와요.' : '스토캐스틱이 20 아래 바닥권으로 내려와야 사 신호 예상 가격이 계산돼요.'}</p>
     <hr>
     <h3>이 신호들, 실제로 맞았을까?</h3>
-    ${['buy', 'add', 'tp', 'sell'].map(z => `<div class="ezst">${ezPill(z)}<span>${st(z)}</span></div>`).join('')}
+    ${['buy', 'sell'].map(z => `<div class="ezst">${ezPill(z)}<span>${st(z)}</span></div>`).join('')}
     <p class="note">${esc(b[0].t.slice(0, 7))} ~ ${esc(b[b.length - 1].t.slice(0, 7))} 일봉 기준입니다. 같은 기간 아무 날이나 샀어도 10일 뒤 오른 비율이 ${tot ? Math.round(up / tot * 100) : 0}%였습니다. 횟수가 적어서 참고만 하세요.</p>
   </aside>`;
 }
@@ -1887,7 +1938,7 @@ function drawChart() {
               if (chart.hover) { ctx.strokeStyle = '#0b7a8f'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(X(A.i), Y(A.p)); ctx.lineTo(chart.hover.x, chart.hover.y); ctx.stroke(); } ctx.restore(); } }
           const hl2 = (v2, col, dash, lb) => { const y = Y(v2); if (y < p.y || y > p.y + p.h) return; ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.setLineDash(dash); ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(R, y); ctx.stroke(); ctx.restore(); TAGS.push([v2, col, lb]); };
           if (o.lv && atEnd) { if (LP.uSrc !== '직접') { hl2(LP.U, GCOL.up, [5, 4], '저항'); hl2(LP.U2, GCOL.up, [2, 4], '저항2'); } if (LP.dSrc !== '직접') { hl2(LP.D, GCOL.dn, [5, 4], '지지'); hl2(LP.D2, GCOL.dn, [2, 4], '지지2'); }
-            if (GG.pos) { hl2(GG.pos.e, GCOL.acc, [], '진입'); hl2(GG.pos.stop, GCOL.dn, [], '손절'); hl2(GG.pos.t1, GCOL.up, [], 'TP1'); } }
+            if (GG.pos) { hl2(GG.pos.e, GCOL.acc, [], '진입'); hl2(GG.pos.stop, GCOL.dn, [], '손절'); if (ok(GG.pos.t1)) hl2(GG.pos.t1, GCOL.up, [], 'TP1'); } }
           if (scenOn) {
             const cl = b[n - 1].c, X0 = X(n - 1), XF = k => X0 + k * bw;
             ctx.fillStyle = 'rgba(120,130,150,.08)'; ctx.fillRect(RC, p.y, R - RC, p.h);
@@ -2129,13 +2180,11 @@ function lockNow() { siteRaw = null; try { localStorage.removeItem(LOCKKEY); } c
 const SIM_COST = .001, SIMP = [['1y', '1년', 252], ['3y', '3년', 756], ['5y', '5년', 1260]];
 // 매매 비율 방식 — 같은 쭈야 신호로 '얼마나 사고 얼마나 파느냐'만 다르다
 const SIMV = {
-  A: { n: 'A 조심', d: '처음 50% · 불태워 25%×2 · 분할매도 때 1/2', f0: .5, fa: .25, fp: .5 },
-  B: { n: 'B 크게', d: '처음 100% · 불태워 없음 · 분할매도 때 1/4', f0: 1, fa: 0, fp: .25 },
-  C: { n: 'C 안전', d: '처음 60% · 불태워 20%×2 · 분할매도 때 1/4', f0: .6, fa: .2, fp: .25 },
-  D: { n: 'D 균형', d: '처음 70% · 불태워 15%×2 · 분할매도 때 1/4', f0: .7, fa: .15, fp: .25 },
-  F: { n: 'F 버티기', d: '처음 60% · 불태워 20%×2 · 과열·익절 신호는 무시, 이탈 신호 때만 1/2', f0: .6, fa: .2, fp: .5, skip: ['HOT', 'TRIM', 'TP1', 'TP2'] }
+  B: { n: '전부', d: '사 신호에 100% · 무조건 다 팔아 신호에 전부 (트뷰 보유추세와 같은 방식)', f0: 1, fa: 0, fp: 0 },
+  D: { n: '70%', d: '사 신호에 70%만 · 무조건 다 팔아 신호에 전부', f0: .7, fa: 0, fp: 0 },
+  A: { n: '절반', d: '사 신호에 50%만 · 무조건 다 팔아 신호에 전부', f0: .5, fa: 0, fp: 0 }
 };
-const simVk = () => SIMV[state.simVar] ? state.simVar : 'D';
+const simVk = () => SIMV[state.simVar] ? state.simVar : 'B';
 const simCache = new WeakMap();
 function gobSim(sym, days, vk) {
   const G = gobCalc(sym); if (!G) return null;
@@ -2182,7 +2231,7 @@ function spark(series, w = 600, h = 150, log = false) {
 }
 function simCard(sym) {
   const per = SIMP.find(p => p[0] === state.simPer) || SIMP[0], s = gobSim(sym, per[2]); if (!s) return '';
-  const lab = { buy: '사', add: '불태워', part: '분할매도', exit: '다정리' };
+  const lab = { buy: '사', add: '불태워', part: '분할매도', exit: '무조건 다 팔아' };
   const cyc = s.cycles.slice(-8).reverse();
   return `<div class="card" id="simCard"><div class="perfhead"><h2>${E('쭈야 신호대로 샀다 팔았다면?', '신호대로 매매했다면 (가상)')}</h2>
     <div class="seg small" id="simSeg">${SIMP.map(p => `<button data-sim="${p[0]}" class="${p[0] === per[0] ? 'on' : ''}">${p[1]}</button>`).join('')}</div></div>
@@ -2194,7 +2243,7 @@ function simCard(sym) {
     ${spark([{ v: s.holdA, c: 'var(--faint)', wd: 1.5, base: 1 }, { v: s.eq, c: 'var(--up)' }], 600, 150, true)}
     <div class="legend" style="margin-top:6px"><span><i style="background:var(--up)"></i>신호대로 매매한 자산</span><span><i style="background:var(--faint)"></i>그냥 보유</span><span>점선 = 시작 금액 · 세로축은 비율(로그) 눈금</span></div>
     ${cyc.length ? `<div class="scroll" style="margin-top:10px"><table><thead><tr><th>들어간 날</th><th>나온 날</th><th class="r">수익률</th><th>신호</th></tr></thead><tbody>${cyc.map(c => `<tr class="click" data-jump="${esc(c.t0)}"><td class="num">${esc(c.t0.slice(0, 10))}${c.pre ? ' <span class="muted" style="font-size:11.5px">(기간 전 진입)</span>' : ''}</td><td class="num">${c.open ? '<b>보유 중</b>' : esc(c.t1.slice(0, 10))}</td><td class="r ${pcls(c.r)}">${pct(c.r)}</td><td class="muted">${esc(simName(c.e0))}${c.adds ? ` · 불태워 ${c.adds}번` : ''}${c.open ? '' : ' → ' + esc(simName(c.e1))}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">이 기간에 사 신호가 없었어요</div>'}
-    <p class="note">가정: 신호가 난 <b>다음 거래일 시가</b>에 체결 · <b>${esc(SIMV[s.vk].n)}</b>: ${esc(SIMV[s.vk].d)} · 다정리 = 전부 · 수수료·미끄러짐 편도 0.1%. 실제 체결·세금·환율과는 달라요. 가지고있어(유지) 신호는 매매하지 않아요.</p>
+    <p class="note">가정: 신호가 난 <b>다음 거래일 시가</b>에 체결 · <b>${esc(SIMV[s.vk].n)}</b>: ${esc(SIMV[s.vk].d)} · 수수료·미끄러짐 편도 0.1%. 실제 체결·세금·환율과는 달라요.</p>
   </div>`;
 }
 /* ============ 내 수익률 패널 (계좌 + 전체 종목 가상 성과) ============ */
@@ -2226,7 +2275,7 @@ function simAllCard() {
     <div class="scroll"><table><thead><tr><th>종목</th>${th('ret', '신호대로')}${th('hold', '그냥 보유')}${th('diff', '차이')}${th('mdd', '최대 낙폭')}<th class="r">매매 · 승률</th><th>지금</th></tr></thead><tbody>
     ${R.map(({ s, r }) => `<tr class="click" data-sel="${esc(s)}"><td><b>${esc(symLabel(s))}</b>${symLabel(s) !== s ? ` <span class="muted">${esc(s)}</span>` : ''}</td><td class="r ${pcls(r.ret)}">${pct(r.ret)}</td><td class="r ${pcls(r.hold)}">${pct(r.hold)}</td><td class="r ${pcls(r.ret - r.hold)}"><b>${pct(r.ret - r.hold)}</b></td><td class="r down">${pct(r.mdd)}</td><td class="r">${r.n} · ${r.win == null ? '–' : Math.round(r.win * 100) + '%'}</td><td style="white-space:nowrap">${r.expo > .001 ? '보유 ' + Math.round(r.expo * 100) + '%' : '<span class="muted">현금</span>'}${r.pend.length ? ' · <b>다음 거래일 ' + esc(r.pend.map(simName).join(', ')) + '</b>' : ''}</td></tr>`).join('')}
     </tbody></table></div>
-    <p class="note">${per[1]} 전부터(상장이 더 늦으면 그때부터) 각 종목에 같은 금액을 넣고 쭈야 신호대로만 매매했다고 친 결과예요. 가정: 다음 거래일 시가 체결 · ${esc(SIMV[vk].n)}(${esc(SIMV[vk].d)}) · 다정리 전부 · 편도 0.1% 비용. 지난 성과가 앞으로를 보장하진 않아요.</p></div>`;
+    <p class="note">${per[1]} 전부터(상장이 더 늦으면 그때부터) 각 종목에 같은 금액을 넣고 쭈야 신호대로만 매매했다고 친 결과예요. 가정: 다음 거래일 시가 체결 · ${esc(SIMV[vk].n)}(${esc(SIMV[vk].d)}) · 편도 0.1% 비용. 지난 성과가 앞으로를 보장하진 않아요.</p></div>`;
 }
 function renderPerf() {
   const el = $('#perfPanel'); if (!el) return;
