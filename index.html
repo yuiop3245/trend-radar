@@ -726,7 +726,8 @@ const gobCache = new WeakMap();
 // 추세 좋음: +DI > −DI 이고 종가 > 60일 종가 이평
 // 무조건 다 팔아: 보유 중 추세가 한 번이라도 좋아진 뒤 '추세 나쁨'이 3일 연속(변동성 클 땐 하루) · 또는 진입가 −25% 손절
 // 추세 나쁨: ADX ≥ 20 이면 (−DI > +DI 이고 종가 < 60일선), ADX < 20 이면 '추세 좋음'이 아님
-const HTS = { adx: 20, vol: 1.25, slowN: 3, stop: 25 };
+// [11/27 추가] 사 신호는 종가가 240일 이평(종가 기준) 위일 때만 — 하락장 진입을 걸러 최대 낙폭을 줄임 (ma: 0 이면 끔)
+const HTS = { adx: 20, vol: 1.25, slowN: 3, stop: 25, ma: 240 };
 function htsCalc(b) {
   const n = b.length, c = b.map(x => x.c), h = b.map(x => x.h), l = b.map(x => x.l), okv = x => x != null && isFinite(x);
   const sma = (a, k) => a.map((_, i) => { if (i < k - 1) return null; let t = 0; for (let j = i - k + 1; j <= i; j++) { if (a[j] == null) return null; t += a[j]; } return t / k; });
@@ -743,9 +744,10 @@ function htsCalc(b) {
   const trR = wild(tr.map((x, i) => i ? x : null), 14), pR = wild(pdm, 14), mR = wild(mdm, 14);
   const dip = c.map((_, i) => trR[i] ? 100 * pR[i] / trR[i] : null), dim = c.map((_, i) => trR[i] ? 100 * mR[i] / trR[i] : null);
   const dx = c.map((_, i) => dip[i] == null ? null : (dip[i] + dim[i]) ? 100 * Math.abs(dip[i] - dim[i]) / (dip[i] + dim[i]) : 0), adx = wild(dx, 14);
-  const s60 = sma(c, 60), atr20 = wild(tr, 20), atrP = c.map((x, i) => atr20[i] == null ? null : atr20[i] / x * 100), atrPs = sma(atrP, 250);
+  const sL = HTS.ma ? sma(c, HTS.ma) : c.map(() => null), s60 = sma(c, 60), atr20 = wild(tr, 20), atrP = c.map((x, i) => atr20[i] == null ? null : atr20[i] / x * 100), atrPs = sma(atrP, 250);
   let pos = 0, sgd = false, bs = 0, ent = null, run = 0; const ev = [], S = [];
   for (let i = 0; i < n; i++) {
+    const above = !HTS.ma || (okv(sL[i]) && c[i] > sL[i]);
     const cross = okv(kF[i]) && okv(kF[i - 1]) && kF[i - 1] <= 20 && kF[i] > 20, mom = okv(rs[i]) && rs[i] > (rs[i - 1] ?? 0) && okv(mh[i]) && mh[i] > (mh[i - 1] ?? 0);
     const tg = okv(dip[i]) && dip[i] > dim[i] && okv(s60[i]) && c[i] > s60[i], strong = okv(adx[i]) && adx[i] >= HTS.adx;
     const bad = strong ? (dim[i] > dip[i] && okv(s60[i]) && c[i] < s60[i]) : !tg; run = bad ? run + 1 : 0;
@@ -755,19 +757,19 @@ function htsCalc(b) {
       bs++; if (tg) sgd = true;
       const stopHit = HTS.stop > 0 && c[i] <= ent * (1 - HTS.stop / 100);
       if ((sgd && vBad) || stopHit) { pos = 0; k = 'HX'; why = stopHit ? `진입가 ${fmt(ent)}에서 ${HTS.stop}% 넘게 빠져 손절선(${fmt(ent * (1 - HTS.stop / 100))}) 아래로 마감했습니다.` : `보유 중 추세가 나빠졌습니다 (${fast ? '변동성이 커서 하루 만에' : HTS.slowN + '일 연속'} 추세 나쁨: ${strong ? '−DI 우위 · 60일선 아래' : '+DI 우위 아님 또는 60일선 아래'}).`; }
-    } else if (cross && mom) { pos = 1; bs = 0; sgd = tg; ent = c[i]; k = 'HB'; why = `스토캐스틱(5,3)이 20을 위로 뚫고 RSI·MACD 히스토그램이 같이 올랐습니다. 진입 ${fmt(c[i])} · 손절 ${fmt(c[i] * (1 - HTS.stop / 100))} (−${HTS.stop}%) · 추세 ${tg ? '좋음' : '아직 나쁨'}.`; }
+    } else if (cross && mom && above) { pos = 1; bs = 0; sgd = tg; ent = c[i]; k = 'HB'; why = `${HTS.ma ? HTS.ma + '일선 위에서 ' : ''}스토캐스틱(5,3)이 20을 위로 뚫고 RSI·MACD 히스토그램이 같이 올랐습니다. 진입 ${fmt(c[i])} · 손절 ${fmt(c[i] * (1 - HTS.stop / 100))} (−${HTS.stop}%) · 추세 ${tg ? '좋음' : '아직 나쁨'}.`; }
     if (k) ev.push({ i, k, d: why });
-    S.push({ tg, bad, strong, run, fast, cross, mom });
+    S.push({ tg, bad, strong, run, fast, cross, mom, above });
   }
   const i = n - 1, L = S[i] || {};
   // 다음 사 신호가 나올 대략 가격: 내일 K가 20을 넘으려면 필요한 종가 (최근 4일 고저 범위 기준, 참고용)
   let trig = null;
-  if (pos === 0 && okv(kF[i]) && kF[i] <= 20 && okv(st[i]) && okv(st[i - 1])) {
+  if (pos === 0 && S[i] && S[i].above && okv(kF[i]) && kF[i] <= 20 && okv(st[i]) && okv(st[i - 1])) {
     const need = 60 - st[i] - st[i - 1]; let H = -Infinity, Lo = Infinity; for (let j = i - 3; j <= i; j++) { H = Math.max(H, h[j]); Lo = Math.min(Lo, l[j]); }
     if (H > Lo && need <= 100) trig = need <= 0 ? c[i] : Lo + need / 100 * (H - Lo);
   }
   return { ev, pos: pos === 1 ? { e: ent, stop: HTS.stop > 0 ? ent * (1 - HTS.stop / 100) : null, t1: null, t2: null, tp1: false, bs, sg: sgd } : null,
-    now: { ...L, k: kF[i], kPrev: kF[i - 1], rsi: rs[i], rsiUp: okv(rs[i]) && rs[i] > (rs[i - 1] ?? 0), mhUp: okv(mh[i]) && mh[i] > (mh[i - 1] ?? 0), dip: dip[i], dim: dim[i], adx: adx[i], s60: s60[i], trig } };
+    now: { ...L, k: kF[i], kPrev: kF[i - 1], rsi: rs[i], rsiUp: okv(rs[i]) && rs[i] > (rs[i - 1] ?? 0), mhUp: okv(mh[i]) && mh[i] > (mh[i - 1] ?? 0), dip: dip[i], dim: dim[i], adx: adx[i], s60: s60[i], sL: sL[i], trig } };
 }
 function gobCalc(sym) {
   const T = D.tickers[sym]; const b = T?.d; if (!b || b.length < 80) return null;
@@ -1584,7 +1586,7 @@ function gobLogCards(sym) {
 /* ============ 주린이: 쭈야식 4가지 신호 ============ */
 const EZK = { HB: 'buy', HX: 'sell' }; // 트뷰 메인화면 '보유추세'와 같은 사 / 무조건 다 팔아
 const EZ = {
-  buy: { n: '사', col: '#1e8e5a', bg: '#e3f4ea', easy: '스토캐스틱(5,3)이 20을 위로 뚫고 RSI·MACD가 같이 올랐습니다. 트뷰 메인화면의 사 신호와 같습니다.' },
+  buy: { n: '사', col: '#1e8e5a', bg: '#e3f4ea', easy: '240일선 위에서 스토캐스틱(5,3)이 20을 위로 뚫고 RSI·MACD가 같이 올랐습니다.' },
   add: { n: '추가 매수', col: '#2f6fde', bg: '#e6eefc', easy: '보유 중 눌렸다가 다시 올라섰습니다. 수익 중일 때만 조금 더 싣는 자리입니다.' },
   tp: { n: '일부 익절', col: '#b87406', bg: '#fbf0dc', easy: '목표가에 닿았거나 너무 빨리 올랐습니다. 일부를 팔아 수익을 챙겨 두는 자리입니다.' },
   sell: { n: '무조건 다 팔아', col: '#d6455d', bg: '#fbe4e8', easy: '보유 중 추세가 나빠졌거나 −25% 손절선을 깼습니다. 트뷰 메인화면처럼 남은 물량을 전부 정리하는 자리입니다.' }
@@ -1598,9 +1600,10 @@ function ezState(sym) {
   const md = t => t.slice(5, 10).replace('-', '/');
   // 트뷰 메인화면 '보유추세'와 같은 조건 3개
   const checks = [
-    { q: '추세가 좋은가요? (+DI가 −DI 위, 종가가 60일선 위)', ok: !!H.tg, dt: `+DI ${fmt(H.dip, 1)} / −DI ${fmt(H.dim, 1)} · 60일선 ${fmt(H.s60)}` },
+    { q: `장기 추세: 종가가 ${HTS.ma}일선 위인가요?`, ok: !!H.above, dt: `${HTS.ma}일선 ${fmt(H.sL)}` },
     { q: '스토캐스틱(5,3)이 20을 위로 뚫었나요?', ok: !!H.cross, dt: `K ${fmt(H.k, 1)} (전날 ${fmt(H.kPrev, 1)})` },
-    { q: 'RSI와 MACD 히스토그램이 같이 오르나요?', ok: !!H.mom, dt: `RSI ${fmt(H.rsi, 1)} ${H.rsiUp ? '↑' : '↓'} · MACD 히스토그램 ${H.mhUp ? '↑' : '↓'}` }
+    { q: 'RSI와 MACD 히스토그램이 같이 오르나요?', ok: !!H.mom, dt: `RSI ${fmt(H.rsi, 1)} ${H.rsiUp ? '↑' : '↓'} · MACD 히스토그램 ${H.mhUp ? '↑' : '↓'}` },
+    { q: '(참고) 추세가 좋은가요? +DI가 −DI 위, 종가가 60일선 위', ok: !!H.tg, dt: `+DI ${fmt(H.dip, 1)} / −DI ${fmt(H.dim, 1)} · 60일선 ${fmt(H.s60)}` }
   ];
   const yes = checks.filter(x => x.ok).length;
   const trendTxt = H.tg ? '추세는 좋음' : H.bad && H.strong ? `하락 추세가 강함 (ADX ${fmt(H.adx, 0)}, −DI 우위, 60일선 아래)` : '추세는 아직 나쁨';
@@ -1615,7 +1618,8 @@ function ezState(sym) {
   } else {
     const entry = H.trig;
     plan = { kind: 'wait', title: '다음 사 신호 (아직 진입 전)', entry, stop: ok(entry) ? entry * (1 - HTS.stop / 100) : null, target: null };
-    if (ok(H.k) && H.k <= 25) { light = { t: '매수 대기', col: '#2f6fde', bg: '#e6eefc' }; why = `스토캐스틱이 바닥권(K ${fmt(H.k, 1)})입니다. 20을 위로 뚫으면서 RSI·MACD가 같이 오르면 사 신호가 나와요. ${trendTxt}.`; }
+    if (HTS.ma && !H.above) { light = { t: '위험', col: '#d6455d', bg: '#fbe4e8' }; why = `${HTS.ma}일선(${fmt(H.sL)}) 아래라 사 신호를 내지 않아요. 종가가 ${HTS.ma}일선 위로 올라온 뒤 스토캐스틱이 20을 위로 뚫으면 사 신호가 나와요. ${trendTxt}.`; }
+    else if (ok(H.k) && H.k <= 25) { light = { t: '매수 대기', col: '#2f6fde', bg: '#e6eefc' }; why = `스토캐스틱이 바닥권(K ${fmt(H.k, 1)})입니다. 20을 위로 뚫으면서 RSI·MACD가 같이 오르면 사 신호가 나와요. ${trendTxt}.`; }
     else if (H.bad && H.strong) { light = { t: '위험', col: '#d6455d', bg: '#fbe4e8' }; why = `${trendTxt}. 스토캐스틱이 다시 20 아래로 내려갔다 올라올 때까지 사 신호가 없어요.`; }
     else { light = { t: '관망', col: '#6b7280', bg: '#eef0f3' }; why = `${lastSell ? md(lastSell.t) + ' 다 팔아 신호 뒤 ' : ''}사 신호를 기다리는 중이에요. 스토캐스틱(K ${fmt(H.k, 1)})이 20 아래로 내려갔다가 다시 올라올 때 신호가 나와요. ${trendTxt}.`; }
   }
@@ -1638,7 +1642,7 @@ function ezSide(sym) {
     <hr>
     <h3>지금 사도 될까?</h3>
     <ol class="ezck">${S.checks.map(x => `<li><span class="st ${x.ok ? 'yes' : 'no'}">${x.ok ? '예' : '아니오'}</span><div><div>${x.q}</div><div class="dt num">${esc(x.dt)}</div></div></li>`).join('')}</ol>
-    <div class="ezsum">${S.G.pos ? '지금 보유 중이에요. 위 조건은 새로 살 때만 보는 거라, 보유 중에는 추세 나쁨과 손절선만 보면 돼요.' : S.checks[1].ok && S.checks[2].ok ? "스토캐스틱 돌파와 RSI·MACD 상승이 둘 다 '예'라 오늘 사 신호예요." : `사 신호는 2·3번이 둘 다 '예'일 때 나와요. 1번(추세)은 참고예요 — 트뷰도 추세가 나빠도 사 신호를 내요.`}</div>
+    <div class="ezsum">${S.G.pos ? '지금 보유 중이에요. 위 조건은 새로 살 때만 보는 거라, 보유 중에는 추세 나쁨과 손절선만 보면 돼요.' : S.checks[0].ok && S.checks[1].ok && S.checks[2].ok ? "1·2·3번이 모두 '예'라 오늘 사 신호예요." : `사 신호는 1·2·3번이 모두 '예'일 때 나와요. 4번(추세)은 참고예요.`}</div>
     <hr>
     <h3>${P.title}</h3>
     <div class="ezrow"><span>${P.kind === 'hold' ? '진입 가격' : '사 신호 예상 가격 (약)'}</span><b class="num" style="color:#2f6fde">${fmt(P.entry)}</b></div>
