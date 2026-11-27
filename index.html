@@ -726,8 +726,10 @@ const gobCache = new WeakMap();
 // 추세 좋음: +DI > −DI 이고 종가 > 60일 종가 이평
 // 무조건 다 팔아: 보유 중 추세가 한 번이라도 좋아진 뒤 '추세 나쁨'이 3일 연속(변동성 클 땐 하루) · 또는 진입가 −25% 손절
 // 추세 나쁨: ADX ≥ 20 이면 (−DI > +DI 이고 종가 < 60일선), ADX < 20 이면 '추세 좋음'이 아님
-// [11/27 추가] 사 신호는 종가가 240일 이평(종가 기준) 위일 때만 — 하락장 진입을 걸러 최대 낙폭을 줄임 (ma: 0 이면 끔)
+// [11/27 추가] 사 신호는 종가가 240일선 위일 때만 — 하락장 진입을 걸러 최대 낙폭을 줄임 (ma: 0 이면 끔)
+// 240일선 = 화면에 그리는 분홍 240일선과 같은 선 (240일 고가 평균과 저가 평균의 가운데)
 // [11/27 추가] 보유 중 종가가 20일 저가선(20일 저가 단순이평) 아래로 3일 연속 마감해도 무조건 다 팔아 (lowN: 0 이면 끔)
+const INV_PAIR = { SOXS: 'SOXL', SQQQ: 'TQQQ' };
 const HTS = { adx: 20, vol: 1.25, slowN: 3, stop: 25, ma: 240, lowN: 3 };
 function htsCalc(b) {
   const n = b.length, c = b.map(x => x.c), h = b.map(x => x.h), l = b.map(x => x.l), okv = x => x != null && isFinite(x);
@@ -745,7 +747,7 @@ function htsCalc(b) {
   const trR = wild(tr.map((x, i) => i ? x : null), 14), pR = wild(pdm, 14), mR = wild(mdm, 14);
   const dip = c.map((_, i) => trR[i] ? 100 * pR[i] / trR[i] : null), dim = c.map((_, i) => trR[i] ? 100 * mR[i] / trR[i] : null);
   const dx = c.map((_, i) => dip[i] == null ? null : (dip[i] + dim[i]) ? 100 * Math.abs(dip[i] - dim[i]) / (dip[i] + dim[i]) : 0), adx = wild(dx, 14);
-  const lo20 = sma(l, 20), sL = HTS.ma ? sma(c, HTS.ma) : c.map(() => null), s60 = sma(c, 60), atr20 = wild(tr, 20), atrP = c.map((x, i) => atr20[i] == null ? null : atr20[i] / x * 100), atrPs = sma(atrP, 250);
+  const lo20 = sma(l, 20), sLh = HTS.ma ? sma(h, HTS.ma) : null, sLl = HTS.ma ? sma(l, HTS.ma) : null, sL = HTS.ma ? sLh.map((x, j) => x == null || sLl[j] == null ? null : (x + sLl[j]) / 2) : c.map(() => null), s60 = sma(c, 60), atr20 = wild(tr, 20), atrP = c.map((x, i) => atr20[i] == null ? null : atr20[i] / x * 100), atrPs = sma(atrP, 250);
   let pos = 0, sgd = false, bs = 0, ent = null, run = 0, lowRun = 0; const ev = [], S = [];
   for (let i = 0; i < n; i++) {
     const above = !HTS.ma || (okv(sL[i]) && c[i] > sL[i]);
@@ -1003,7 +1005,10 @@ function gobCalc(sym) {
   const v50 = smaN(v, 50)[i - 1];
   const resP = (() => { const ph = PH.filter(x => x.k <= n - 1 && x.i >= n - 61 && x.p > c[n - 1] && x.p < c[n - 1] * 1.2); return ph.length ? ph[ph.length - 1].p : null; })();
   // 매수·매도 신호와 보유 상태는 트뷰 메인화면 '보유추세'와 같게 (나머지 라벨은 참고용으로 그대로)
-  const HT = htsCalc(b); HT.ev.forEach(x => add(x.i, x.k, x.d)); ev.sort((x, y) => x.i - y.i); pos = HT.pos;
+  // 인버스(SOXS·SQQQ)는 트뷰처럼 사·팔 신호를 끄고, 짝 종목(SOXL·TQQQ) 보유추세로 '매수 구간/대기'만 참고로 보여 줌
+  const PR = INV_PAIR[String(sym).replace(/\..*$/, '')], PB = PR && D.tickers[PR] && D.tickers[PR].d;
+  const HT = PR ? { ev: [], pos: null, now: (() => { const P = PB && PB.length > 60 ? htsCalc(PB) : null; const pl = P ? P.ev[P.ev.length - 1] : null; return { inv: true, pair: PR, pairHold: P ? !!P.pos : null, pairLast: pl ? { k: pl.k, t: PB[pl.i].t } : null }; })() } : htsCalc(b);
+  HT.ev.forEach(x => add(x.i, x.k, x.d)); ev.sort((x, y) => x.i - y.i); pos = HT.pos;
   const out = {
     hts: HT.now,
     sym, BND, hA: h, lA: l, atrA: atr, R, Ps: c.map((_, j) => j >= 21 ? (c[j] > e21[j]) + (e8[j] > e21[j]) + (e21[j] > e55[j]) + (s200[j] != null && c[j] > s200[j]) + (s200[j] != null && s200[j - 20] != null && s200[j] > s200[j - 20]) + wUp(j) + (DM.adx[j] > 20 && DM.p[j] > DM.m[j]) : null),
@@ -1505,7 +1510,7 @@ function renderDetail() {
   const ezR = ezEvents(sym).slice(-10).reverse();
   const ezRecent = `<div class="card easy-only"><div class="perfhead"><h2>최근 신호, 그리고 그 뒤에 어떻게 됐나</h2><span class="muted" style="font-size:12.5px">행을 누르면 차트가 그 날짜로 이동합니다</span></div>
     ${ezR.length ? `<div class="scroll"><table><thead><tr><th>날짜</th><th>신호</th><th class="r">10일 뒤</th><th>무슨 뜻이었나</th></tr></thead><tbody>${ezR.map(x => { const r = fwd(b, x.i, 10); return `<tr class="click" data-jump="${esc(x.t)}" data-type="Z:${x.k}"><td class="num">${esc(x.t.slice(2, 10).replace(/-/g, '.'))}</td><td>${ezPill(x.z)}</td><td class="r num ${pcls(r)}">${r == null ? '아직' : pct(r)}</td><td class="muted">${EZ[x.z].easy}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">이 기간엔 신호가 없어요</div>'}</div>`;
-  el.innerHTML = headCard(sym) + gobTiles(sym) + `<div class="ezgrid"><div class="ezmain">${chart}${simCard(sym)}</div>${ezSide(sym)}${gobDash(sym)}</div>` + gobScen(sym) + ezRecent + gobLogCards(sym) + tvCard() + mineBox(sym, e);
+  el.innerHTML = headCard(sym) + gobTiles(sym) + `<div class="ezgrid"><div class="ezmain">${chart}${simCard(sym)}</div>${ezSide(sym)}${gobDash(sym)}</div>` + gobScen(sym) + ezRecent + gobLogCards(sym) + tvCard();
   setupChart();
   const tb = $('#tvBox'); if (tb) { tb.addEventListener('toggle', () => { state.tvOpen = tb.open; if (tb.open) loadTV(); }); if (state.tvOpen) loadTV(); }
   const mb = $('#mineBox'); if (mb) mb.addEventListener('toggle', () => { state.mineOpen = mb.open; });
@@ -1606,6 +1611,13 @@ function ezState(sym) {
     { q: 'RSI와 MACD 히스토그램이 같이 오르나요?', ok: !!H.mom, dt: `RSI ${fmt(H.rsi, 1)} ${H.rsiUp ? '↑' : '↓'} · MACD 히스토그램 ${H.mhUp ? '↑' : '↓'}` },
     { q: '(참고) 추세가 좋은가요? +DI가 −DI 위, 종가가 60일선 위', ok: !!H.tg, dt: `+DI ${fmt(H.dip, 1)} / −DI ${fmt(H.dim, 1)} · 60일선 ${fmt(H.s60)}` }
   ];
+  if (H.inv) {
+    const md2 = t => t ? t.slice(5, 10).replace('-', '/') : '';
+    const pc = [{ q: `짝 종목 ${H.pair}의 보유추세가 '보유'인가요?`, ok: !!H.pairHold, dt: H.pairLast ? `${H.pair} 마지막 신호: ${md2(H.pairLast.t)} ${H.pairLast.k === 'HB' ? '사' : '무조건 다 팔아'}` : `${H.pair} 데이터 없음` }];
+    return { G, checks: pc, yes: pc.filter(x => x.ok).length, light: { t: '관망', col: '#6b7280', bg: '#eef0f3' }, ev, c,
+      why: `인버스는 트뷰처럼 사·다 팔아 신호를 내지 않아요 (과거 성적이 나빠 트뷰에서도 기본으로 꺼 둠). 참고로 짝 종목 ${H.pair}의 보유추세가 ${H.pairHold == null ? '확인되지 않아요' : H.pairHold ? "'보유'라 인버스는 대기 구간이에요" : "'대기'라 인버스는 매수 구간이에요"}.`,
+      plan: { kind: 'wait', title: '인버스는 신호 없음', entry: null, stop: null, target: null } };
+  }
   const yes = checks.filter(x => x.ok).length;
   const trendTxt = H.tg ? '추세는 좋음' : H.bad && H.strong ? `하락 추세가 강함 (ADX ${fmt(H.adx, 0)}, −DI 우위, 60일선 아래)` : '추세는 아직 나쁨';
   let light, why, plan;
@@ -1643,13 +1655,13 @@ function ezSide(sym) {
     <hr>
     <h3>지금 사도 될까?</h3>
     <ol class="ezck">${S.checks.map(x => `<li><span class="st ${x.ok ? 'yes' : 'no'}">${x.ok ? '예' : '아니오'}</span><div><div>${x.q}</div><div class="dt num">${esc(x.dt)}</div></div></li>`).join('')}</ol>
-    <div class="ezsum">${S.G.pos ? '지금 보유 중이에요. 위 조건은 새로 살 때만 보는 거라, 보유 중에는 추세 나쁨 · 20일 저가선 · 손절선만 보면 돼요.' : S.checks[0].ok && S.checks[1].ok && S.checks[2].ok ? "1·2·3번이 모두 '예'라 오늘 사 신호예요." : `사 신호는 1·2·3번이 모두 '예'일 때 나와요. 4번(추세)은 참고예요.`}</div>
+    <div class="ezsum">${S.G.hts && S.G.hts.inv ? '인버스는 짝 종목 상태만 참고로 보여 줘요.' : S.G.pos ? '지금 보유 중이에요. 위 조건은 새로 살 때만 보는 거라, 보유 중에는 추세 나쁨 · 20일 저가선 · 손절선만 보면 돼요.' : S.checks[0].ok && S.checks[1].ok && S.checks[2].ok ? "1·2·3번이 모두 '예'라 오늘 사 신호예요." : `사 신호는 1·2·3번이 모두 '예'일 때 나와요. 4번(추세)은 참고예요.`}</div>
     <hr>
     <h3>${P.title}</h3>
     <div class="ezrow"><span>${P.kind === 'hold' ? '진입 가격' : '사 신호 예상 가격 (약)'}</span><b class="num" style="color:#2f6fde">${fmt(P.entry)}</b></div>
     ${ok(P.entry) ? `<div class="ezrow sm"><span></span><span class="muted num">${P.kind === 'hold' ? '진입 뒤 지금 ' + pct(S.c / P.entry - 1) : '지금보다 ' + pct(P.entry / S.c - 1)}</span></div>` : ''}
     <div class="ezrow"><span>손절 가격 (−${HTS.stop}%)</span><b class="num" style="color:#d6455d">${fmt(P.stop)}</b></div>
-    <p class="note">${P.kind === 'hold' ? '목표가는 없어요. 추세가 살아 있는 동안 들고 가다가, 추세 나쁨이 이어지거나 20일 저가선 아래로 3일 연속 마감하거나 손절가 아래로 마감하면 무조건 다 팔아.' : ok(P.entry) ? '예상 가격은 내일 이 가격 위로 마감하면 스토캐스틱이 20을 넘는다는 대략값이에요. RSI·MACD도 같이 올라야 사 신호가 나와요.' : '스토캐스틱이 20 아래 바닥권으로 내려와야 사 신호 예상 가격이 계산돼요.'}</p>
+    <p class="note">${P.kind === 'hold' ? '목표가는 없어요. 추세가 살아 있는 동안 들고 가다가, 추세 나쁨이 이어지거나 20일 저가선 아래로 3일 연속 마감하거나 손절가 아래로 마감하면 무조건 다 팔아.' : S.G.hts && S.G.hts.inv ? '인버스는 트뷰처럼 사·다 팔아 신호를 내지 않아서 가격 계획이 없어요.' : ok(P.entry) ? '예상 가격은 내일 이 가격 위로 마감하면 스토캐스틱이 20을 넘는다는 대략값이에요. RSI·MACD도 같이 올라야 사 신호가 나와요.' : '스토캐스틱이 20 아래 바닥권으로 내려와야 사 신호 예상 가격이 계산돼요.'}</p>
     <hr>
     <h3>이 신호들, 실제로 맞았을까?</h3>
     ${['buy', 'sell'].map(z => `<div class="ezst">${ezPill(z)}<span>${st(z)}</span></div>`).join('')}
@@ -1719,7 +1731,7 @@ const TVSYM = { KORU: 'AMEX:KORU', SOXL: 'AMEX:SOXL', SOXS: 'AMEX:SOXS', TQQQ: '
 const TVINT = [['5', '5분'], ['30', '30분'], ['60', '1시간'], ['240', '4시간'], ['D', '일']];
 function tvCard() {
   return `<div class="card"><details id="tvBox"${state.tvOpen ? ' open' : ''}><summary>트레이딩뷰 차트 (실시간 보기용)</summary>
-    <p class="sub" style="margin-top:6px">트레이딩뷰 화면 그대로 보는 차트예요. 판정·신호(사·분할매도해 등)는 위 차트 기준이고, 여기에는 직접 만든 파인스크립트 지표를 올릴 수 없어요.</p>
+    <p class="sub" style="margin-top:6px">트레이딩뷰 화면 그대로 보는 차트예요. 판정·신호(사 · 무조건 다 팔아)는 위 차트 기준이고, 여기에는 직접 만든 파인스크립트 지표를 올릴 수 없어요.</p>
     <div class="seg small" id="tvInt">${TVINT.map(([v, l]) => `<button data-tv="${v}" class="${(state.tvInt || '5') === v ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div id="tvWrap" style="height:580px;margin-top:8px"></div></details></div>`;
 }
